@@ -1,0 +1,30 @@
+{
+    "name": "teacher-audit-system",
+    "version": "1.0.0",
+    "description": "Teacher Audit System - Video teaching audit management",
+    "private": true,
+    "scripts": {
+        "dev": "concurrently \"npm run dev:server\" \"npm run dev:web\"",
+        "dev:server": "cd server && npm run dev",
+        "dev:web": "cd web && npm run dev",
+        "build": "npm run build:server && npm run build:web",
+        "build:server": "cd server && npm run build",
+        "build:web": "cd web && npm run build",
+        "start": "concurrently \"npm run start:server\" \"npm run start:web\"",
+        "start:server": "cd server && npm start",
+        "start:web": "cd web && npm start",
+        "db:migrate": "cd server && npx prisma migrate dev",
+        "db:reset": "cd server && npx prisma migrate reset --force",
+        "db:seed": "cd server && npx prisma db seed",
+        "db:generate": "cd server && npx prisma generate",
+        "db:studio": "cd server && npx prisma studio",
+        "install:all": "cd server && npm install && cd ../web && npm install",
+        "setup": "npm install && npm run install:all"
+    },
+    "devDependencies": {
+        "concurrently": "^8.2.2"
+    },
+    "engines": {
+        "node": ">=18.0.0"
+    }
+}

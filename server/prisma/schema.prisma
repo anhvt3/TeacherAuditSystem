@@ -1,0 +1,577 @@
+// Teacher Audit System - Prisma Schema
+// Database: SQLite (for Replit compatibility)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// CORE IDENTITY
+// ==========================================
+
+model USI {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  email     String?  @unique
+  phone     String?
+  fullname  String
+  status    String   @default("ACTIVE") // ACTIVE, INACTIVE
+  createdAt DateTime @default(now())
+
+  // Relations
+  roles              UST[]
+  teacherProfile     TeacherProfile?
+  teachingClasses    CLAG[]                   @relation("TeacherClasses")
+  featureSnapshots   SessionFeatureSnapshot[] @relation("TeacherSnapshots")
+  auditCandidates    AuditCandidate[]
+  auditCases         AuditCase[]              @relation("TeacherCases")
+  auditAssignments   AuditAssignment[]        @relation("AuditorAssignments")
+  scoreSheets        AuditScoreSheet[]
+  feedbackThreads    FeedbackThread[]         @relation("ThreadCreator")
+  feedbackMessages   FeedbackMessage[]
+  timestampComments  VideoTimestampComment[]
+  adjustmentRequests ScoreAdjustmentRequest[]
+  adjustmentActions  ScoreAdjustmentAction[]
+  trainingPlans      TrainingPlan[]
+  trainingSessions   TrainingSession[]
+  terminationDecisions TerminationDecision[]  @relation("DecidedBy")
+  terminatedTeachers TerminationDecision[]    @relation("TerminatedTeacher")
+  notificationsSent  NotificationLog[]
+  selectionRunsCreated AuditSelectionRun[]
+  casesCreated       AuditCase[]              @relation("CaseCreator")
+
+  @@index([code])
+  @@index([email])
+}
+
+model UST {
+  id        String   @id @default(cuid())
+  myusiId   String
+  roleCode  String   // ADMIN, AUDITOR, TEACHER, PARENT, OPS
+  roleName  String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  // Relations
+  myusi USI @relation(fields: [myusiId], references: [id], onDelete: Cascade)
+
+  @@index([myusiId])
+  @@index([roleCode])
+}
+
+// ==========================================
+// TEACHER PROFILE
+// ==========================================
+
+model TeacherProfile {
+  id             String   @id @default(cuid())
+  teacherUsiId   String   @unique
+  teacherCode    String   @unique
+  team           String
+  level          String
+  onboardingDate DateTime
+  activeStatus   Boolean  @default(true)
+
+  // Relations
+  teacherUsi USI @relation(fields: [teacherUsiId], references: [id], onDelete: Cascade)
+
+  @@index([teacherCode])
+  @@index([onboardingDate])
+}
+
+// ==========================================
+// CLASS & SESSION
+// ==========================================
+
+model CLAG {
+  id           String @id @default(cuid())
+  code         String @unique
+  subject      String
+  grade        String
+  productType  String
+  teacherUsiId String
+  status       String @default("ACTIVE")
+
+  // Relations
+  teacherUsi USI   @relation("TeacherClasses", fields: [teacherUsiId], references: [id])
+  sessions   ULC[]
+
+  @@index([teacherUsiId])
+  @@index([productType, grade])
+}
+
+model ULC {
+  id            String   @id @default(cuid())
+  clagId        String
+  startAt       DateTime
+  endAt         DateTime
+  platform      String
+  sessionStatus String   @default("COMPLETED")
+
+  // Relations
+  clag             CLAG                     @relation(fields: [clagId], references: [id], onDelete: Cascade)
+  videos           SessionVideo[]
+  featureSnapshots SessionFeatureSnapshot[]
+  auditCandidates  AuditCandidate[]
+  auditCases       AuditCase[]
+
+  @@index([clagId])
+  @@index([startAt, endAt])
+}
+
+// ==========================================
+// VIDEO
+// ==========================================
+
+model SessionVideo {
+  id              String   @id @default(cuid())
+  myulcId         String
+  videoType       String   // PRIMARY, BACKUP, REPLAY
+  provider        String
+  url             String
+  partNo          Int
+  durationSec     Int
+  startOffsetSec  Int
+  endOffsetSec    Int
+  availableStatus String   @default("AVAILABLE")
+  createdAt       DateTime @default(now())
+
+  // Relations
+  myulc ULC @relation(fields: [myulcId], references: [id], onDelete: Cascade)
+
+  @@unique([myulcId, videoType, partNo])
+  @@index([myulcId, startOffsetSec, endOffsetSec])
+}
+
+// ==========================================
+// FEATURE SNAPSHOT
+// ==========================================
+
+model SessionFeatureSnapshot {
+  id             String    @id @default(cuid())
+  myulcId        String
+  teacherUsiId   String
+  computedAt     DateTime  @default(now())
+  sourceVersion  String
+  
+  // Flags
+  joinFlag       Boolean   @default(false)
+  joinAt         DateTime?
+  leaveFlag      Boolean   @default(false)
+  leaveAt        DateTime?
+  leaveEarlyFlag Boolean   @default(false)
+  leaveEarlySec  Int?
+  
+  // Teaching actions
+  assignPhwFlag     Boolean @default(false)
+  giveCommentFlag   Boolean @default(false)
+  turnOnCamFlag     Boolean @default(false)
+  turnOnDqsFlag     Boolean @default(false)
+  turnOnGqsFlag     Boolean @default(false)
+  
+  // Metrics
+  ratingAvg      Float?
+  crn            Float?
+  crr            Float?
+  featuresJson   String?   // JSON string for SQLite
+
+  // Relations
+  myulc        ULC              @relation(fields: [myulcId], references: [id], onDelete: Cascade)
+  teacherUsi   USI              @relation("TeacherSnapshots", fields: [teacherUsiId], references: [id])
+  candidates   AuditCandidate[]
+
+  @@index([myulcId, computedAt])
+  @@index([teacherUsiId])
+}
+
+// ==========================================
+// AUDIT CONFIG
+// ==========================================
+
+model AuditType {
+  id   String @id @default(cuid())
+  code String @unique // ONBOARD, HOTCASE, WEEKLY, ABBA
+  name String
+
+  // Relations
+  policy        AuditPolicy?
+  selectionRuns AuditSelectionRun[]
+  candidates    AuditCandidate[]
+  cases         AuditCase[]
+
+  @@index([code])
+}
+
+model AuditPolicy {
+  id                       String   @id @default(cuid())
+  auditTypeId              String   @unique
+  allowFeedback            Boolean  @default(true)
+  allowReaudit             Boolean  @default(false)
+  auditorStrategy          String   @default("RANDOM") // RANDOM, FIXED, RULE
+  auditorPoolCode          String?
+  retrainMin               Float?
+  retrainMax               Float?
+  terminateThreshold       Float?
+  sampleRate               Float    @default(1.0)
+  abbaMonthlyQuota         Int?
+  dedupeWindowDays         Int      @default(30)
+  excludeRecentWindowDays  Int      @default(30)
+  createdAt                DateTime @default(now())
+
+  // Relations
+  auditType AuditType @relation(fields: [auditTypeId], references: [id], onDelete: Cascade)
+
+  @@index([auditTypeId])
+}
+
+// ==========================================
+// SELECTION & CANDIDATE
+// ==========================================
+
+model AuditSelectionRun {
+  id             String   @id @default(cuid())
+  auditTypeId    String
+  runAt          DateTime @default(now())
+  status         String   @default("NEW") // NEW, DONE, FAILED
+  note           String?
+  createdByUsiId String?
+
+  // Relations
+  auditType   AuditType        @relation(fields: [auditTypeId], references: [id])
+  createdBy   USI?             @relation(fields: [createdByUsiId], references: [id])
+  candidates  AuditCandidate[]
+  auditCases  AuditCase[]
+
+  @@index([auditTypeId])
+  @@index([runAt])
+}
+
+model AuditCandidate {
+  id                  String   @id @default(cuid())
+  selectionRunId      String
+  auditTypeId         String
+  teacherUsiId        String
+  myulcId             String
+  eligibilityStatus   String   @default("ELIGIBLE") // ELIGIBLE, INELIGIBLE, SELECTED, SKIPPED
+  ineligibleReason    String?
+  priorityScore       Float?
+  randomSeed          String?
+  featureSnapshotId   String?
+  createdAt           DateTime @default(now())
+
+  // Relations
+  selectionRun    AuditSelectionRun       @relation(fields: [selectionRunId], references: [id], onDelete: Cascade)
+  auditType       AuditType               @relation(fields: [auditTypeId], references: [id])
+  teacherUsi      USI                     @relation(fields: [teacherUsiId], references: [id])
+  myulc           ULC                     @relation(fields: [myulcId], references: [id])
+  featureSnapshot SessionFeatureSnapshot? @relation(fields: [featureSnapshotId], references: [id])
+  auditCase       AuditCase?
+
+  @@index([selectionRunId])
+  @@index([auditTypeId])
+  @@index([teacherUsiId])
+  @@index([eligibilityStatus])
+}
+
+// ==========================================
+// AUDIT EXECUTION
+// ==========================================
+
+model AuditCase {
+  id               String   @id @default(cuid())
+  auditTypeId      String
+  teacherUsiId     String
+  myulcId          String
+  status           String   @default("NEW") // NEW, ASSIGNED, AUDITING, SCORED, SENT, IN_FEEDBACK, ADJUSTED, FINALIZED, RETRAIN_REQUIRED, TERMINATED, UNREGISTERED, CLOSED
+  priority         Int      @default(0)
+  selectionRunId   String?
+  candidateId      String?  @unique
+  createdByUsiId   String?
+  createdAt        DateTime @default(now())
+
+  // Relations
+  auditType         AuditType               @relation(fields: [auditTypeId], references: [id])
+  teacherUsi        USI                     @relation("TeacherCases", fields: [teacherUsiId], references: [id])
+  myulc             ULC                     @relation(fields: [myulcId], references: [id])
+  selectionRun      AuditSelectionRun?      @relation(fields: [selectionRunId], references: [id])
+  candidate         AuditCandidate?         @relation(fields: [candidateId], references: [id])
+  createdBy         USI?                    @relation("CaseCreator", fields: [createdByUsiId], references: [id])
+  assignments       AuditAssignment[]
+  scoreSheets       AuditScoreSheet[]
+  feedbackThreads   FeedbackThread[]
+  timestampComments VideoTimestampComment[]
+  adjustmentRequests ScoreAdjustmentRequest[]
+  trainingPlans     TrainingPlan[]
+  terminationDecisions TerminationDecision[]
+  notificationLogs  NotificationLog[]
+
+  @@index([teacherUsiId, auditTypeId, createdAt])
+  @@index([myulcId])
+  @@index([status])
+}
+
+model AuditAssignment {
+  id               String    @id @default(cuid())
+  auditCaseId      String
+  auditorUsiId     String
+  assignedAt       DateTime  @default(now())
+  assignmentMethod String    @default("MANUAL")
+  dueAt            DateTime?
+  status           String    @default("PENDING") // PENDING, ACCEPTED, IN_PROGRESS, SUBMITTED, CANCELLED
+
+  // Relations
+  auditCase  AuditCase @relation(fields: [auditCaseId], references: [id], onDelete: Cascade)
+  auditorUsi USI       @relation("AuditorAssignments", fields: [auditorUsiId], references: [id])
+
+  @@index([auditCaseId])
+  @@index([auditorUsiId])
+  @@index([status])
+}
+
+// ==========================================
+// RUBRIC & SCORING
+// ==========================================
+
+model AuditRubric {
+  id      String  @id @default(cuid())
+  code    String  @unique
+  name    String
+  version String
+  active  Boolean @default(true)
+
+  // Relations
+  criteria    RubricCriterion[]
+  scoreSheets AuditScoreSheet[]
+
+  @@index([code])
+  @@index([active])
+}
+
+model RubricCriterion {
+  id          String @id @default(cuid())
+  rubricId    String
+  code        String
+  name        String
+  description String
+  maxScore    Float
+  weight      Float
+  orderNo     Int
+
+  // Relations
+  rubric     AuditRubric      @relation(fields: [rubricId], references: [id], onDelete: Cascade)
+  scoreItems AuditScoreItem[]
+
+  @@unique([rubricId, code])
+  @@index([rubricId])
+}
+
+model AuditScoreSheet {
+  id              String   @id @default(cuid())
+  auditCaseId     String
+  rubricId        String
+  scoredByUsiId   String
+  totalScore      Float
+  calculatedScore Float
+  zScore          Float?
+  scoreMode       String   @default("NORMAL") // NORMAL, Z
+  note            String?
+  createdAt       DateTime @default(now())
+
+  // Relations
+  auditCase  AuditCase        @relation(fields: [auditCaseId], references: [id], onDelete: Cascade)
+  rubric     AuditRubric      @relation(fields: [rubricId], references: [id])
+  scoredBy   USI              @relation(fields: [scoredByUsiId], references: [id])
+  scoreItems AuditScoreItem[]
+
+  @@index([auditCaseId])
+  @@index([rubricId])
+}
+
+model AuditScoreItem {
+  id            String  @id @default(cuid())
+  scoreSheetId  String
+  criterionId   String
+  rawScore      Float
+  weightedScore Float
+  comment       String?
+
+  // Relations
+  scoreSheet AuditScoreSheet @relation(fields: [scoreSheetId], references: [id], onDelete: Cascade)
+  criterion  RubricCriterion @relation(fields: [criterionId], references: [id])
+
+  @@index([scoreSheetId])
+  @@index([criterionId])
+}
+
+// ==========================================
+// FEEDBACK & TIMESTAMPS
+// ==========================================
+
+model FeedbackThread {
+  id             String   @id @default(cuid())
+  auditCaseId    String
+  status         String   @default("OPEN") // OPEN, RESOLVED, CLOSED
+  createdByUsiId String
+  createdAt      DateTime @default(now())
+
+  // Relations
+  auditCase AuditCase         @relation(fields: [auditCaseId], references: [id], onDelete: Cascade)
+  createdBy USI               @relation("ThreadCreator", fields: [createdByUsiId], references: [id])
+  messages  FeedbackMessage[]
+
+  @@index([auditCaseId])
+  @@index([status])
+}
+
+model FeedbackMessage {
+  id          String   @id @default(cuid())
+  threadId    String
+  senderUsiId String
+  messageText String
+  createdAt   DateTime @default(now())
+
+  // Relations
+  thread FeedbackThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender USI            @relation(fields: [senderUsiId], references: [id])
+
+  @@index([threadId])
+}
+
+model VideoTimestampComment {
+  id             String   @id @default(cuid())
+  auditCaseId    String
+  createdByUsiId String
+  ulcTimeSec     Int      // Timeline position in ULC
+  commentText    String
+  category       String?
+  severity       String?
+  partNo         Int?     // For UI convenience
+  createdAt      DateTime @default(now())
+
+  // Relations
+  auditCase AuditCase @relation(fields: [auditCaseId], references: [id], onDelete: Cascade)
+  createdBy USI       @relation(fields: [createdByUsiId], references: [id])
+
+  @@index([auditCaseId])
+  @@index([ulcTimeSec])
+}
+
+// ==========================================
+// SCORE ADJUSTMENT
+// ==========================================
+
+model ScoreAdjustmentRequest {
+  id              String   @id @default(cuid())
+  auditCaseId     String
+  requestedByUsiId String
+  reason          String
+  status          String   @default("OPEN") // OPEN, APPROVED, REJECTED, DONE
+  createdAt       DateTime @default(now())
+
+  // Relations
+  auditCase   AuditCase               @relation(fields: [auditCaseId], references: [id], onDelete: Cascade)
+  requestedBy USI                     @relation(fields: [requestedByUsiId], references: [id])
+  actions     ScoreAdjustmentAction[]
+
+  @@index([auditCaseId])
+  @@index([status])
+}
+
+model ScoreAdjustmentAction {
+  id                  String   @id @default(cuid())
+  adjustmentRequestId String
+  actedByUsiId        String
+  oldTotal            Float
+  newTotal            Float
+  changeNote          String
+  actedAt             DateTime @default(now())
+
+  // Relations
+  adjustmentRequest ScoreAdjustmentRequest @relation(fields: [adjustmentRequestId], references: [id], onDelete: Cascade)
+  actedBy           USI                    @relation(fields: [actedByUsiId], references: [id])
+
+  @@index([adjustmentRequestId])
+}
+
+// ==========================================
+// RETRAIN / TERMINATION
+// ==========================================
+
+model TrainingPlan {
+  id           String   @id @default(cuid())
+  teacherUsiId String
+  auditCaseId  String
+  planType     String   // RETRAIN, COACHING, REMEDIAL
+  status       String   @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED, CANCELLED
+  createdAt    DateTime @default(now())
+
+  // Relations
+  teacherUsi USI               @relation(fields: [teacherUsiId], references: [id])
+  auditCase  AuditCase         @relation(fields: [auditCaseId], references: [id])
+  sessions   TrainingSession[]
+
+  @@index([teacherUsiId])
+  @@index([auditCaseId])
+}
+
+model TrainingSession {
+  id             String    @id @default(cuid())
+  trainingPlanId String
+  trainerUsiId   String
+  scheduledAt    DateTime
+  result         String?
+  note           String?
+
+  // Relations
+  trainingPlan TrainingPlan @relation(fields: [trainingPlanId], references: [id], onDelete: Cascade)
+  trainer      USI          @relation(fields: [trainerUsiId], references: [id])
+
+  @@index([trainingPlanId])
+}
+
+model TerminationDecision {
+  id                String   @id @default(cuid())
+  teacherUsiId      String
+  auditCaseId       String
+  decision          String   // TERMINATE, UNREGISTER
+  thresholdSnapshot String   // JSON snapshot
+  decidedByUsiId    String
+  decidedAt         DateTime @default(now())
+  note              String?
+
+  // Relations
+  teacherUsi USI       @relation("TerminatedTeacher", fields: [teacherUsiId], references: [id])
+  auditCase  AuditCase @relation(fields: [auditCaseId], references: [id])
+  decidedBy  USI       @relation("DecidedBy", fields: [decidedByUsiId], references: [id])
+
+  @@index([teacherUsiId])
+  @@index([auditCaseId])
+}
+
+// ==========================================
+// NOTIFICATION
+// ==========================================
+
+model NotificationLog {
+  id           String   @id @default(cuid())
+  auditCaseId  String
+  channel      String   // EMAIL, SMS, PUSH, SLACK
+  templateCode String
+  recipient    String
+  sentByUsiId  String?
+  status       String   @default("PENDING") // PENDING, SENT, FAILED
+  sentAt       DateTime @default(now())
+  payloadJson  String?
+
+  // Relations
+  auditCase AuditCase @relation(fields: [auditCaseId], references: [id], onDelete: Cascade)
+  sentBy    USI?      @relation(fields: [sentByUsiId], references: [id])
+
+  @@index([auditCaseId])
+  @@index([status])
+}
